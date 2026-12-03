@@ -145,6 +145,58 @@ describe('MotionSensorRegistry', () => {
       expect(configs).toHaveLength(1);
       expect(configs[0]).toEqual({ id: 'motion-1', timeoutMs: 6571 });
     });
+
+    it('should use updated default timeout after setDefaultMotionTimeout when no learned timeout', () => {
+      createRegistry({
+        defaultTimeoutMs: 30000,
+        enableLearning: true,
+        deviceIds: ['motion-1', 'motion-2'],
+      });
+
+      registry.setDefaultMotionTimeout(60000);
+      const configs = registry.getDeviceConfigs();
+
+      expect(configs).toHaveLength(2);
+      expect(configs[0]).toEqual({ id: 'motion-1', timeoutMs: 60000 });
+      expect(configs[1]).toEqual({ id: 'motion-2', timeoutMs: 60000 });
+    });
+
+    it('should use updated default timeout when learning is disabled even if learned timeout exists', () => {
+      const storedData = new Map<string, TimeoutLearningData>([
+        ['motion-1', { lastTrueTimestamp: null, learnedTimeoutMs: 6571, seenFalse: false }],
+      ]);
+      createRegistry({
+        defaultTimeoutMs: 30000,
+        enableLearning: false,
+        deviceIds: ['motion-1'],
+        initializeWithStoredData: storedData,
+      });
+
+      registry.setDefaultMotionTimeout(60000);
+      const configs = registry.getDeviceConfigs();
+
+      expect(configs).toHaveLength(1);
+      expect(configs[0]).toEqual({ id: 'motion-1', timeoutMs: 60000 });
+    });
+
+    it('should keep learned timeout over updated default when learning is enabled', () => {
+      const storedData = new Map<string, TimeoutLearningData>([
+        ['motion-1', { lastTrueTimestamp: null, learnedTimeoutMs: 6571, seenFalse: false }],
+      ]);
+      createRegistry({
+        defaultTimeoutMs: 30000,
+        enableLearning: true,
+        deviceIds: ['motion-1', 'motion-2'],
+        initializeWithStoredData: storedData,
+      });
+
+      registry.setDefaultMotionTimeout(60000);
+      const configs = registry.getDeviceConfigs();
+
+      expect(configs).toHaveLength(2);
+      expect(configs[0]).toEqual({ id: 'motion-1', timeoutMs: 6571 });
+      expect(configs[1]).toEqual({ id: 'motion-2', timeoutMs: 60000 });
+    });
   });
 
   describe('buildContext', () => {
@@ -180,16 +232,63 @@ describe('MotionSensorRegistry', () => {
       expect(context.timeoutSeconds).toBe(7); // Math.round(6571 / 1000)
     });
 
-    it('should use settings.motion_timeout when no learned timeout and enableLearning is true', () => {
+    it('should use default timeout when no learned timeout and enableLearning is true', () => {
+      createRegistry({
+        defaultTimeoutMs: 45000,
+        enableLearning: true,
+        deviceIds: ['motion-1'],
+      });
+
+      const context = registry.buildContext('motion-1', { motion_timeout: 30 } as Partial<DeviceSettings> as DeviceSettings);
+
+      expect(context.timeoutSeconds).toBe(45);
+    });
+
+    it('should use updated default timeout after setDefaultMotionTimeout when no learned timeout', () => {
       createRegistry({
         defaultTimeoutMs: 30000,
         enableLearning: true,
         deviceIds: ['motion-1'],
       });
 
-      const context = registry.buildContext('motion-1', { motion_timeout: 45 } as Partial<DeviceSettings> as DeviceSettings);
+      registry.setDefaultMotionTimeout(60000);
+      const context = registry.buildContext('motion-1', { motion_timeout: 30 } as Partial<DeviceSettings> as DeviceSettings);
 
-      expect(context.timeoutSeconds).toBe(45);
+      expect(context.timeoutSeconds).toBe(60);
+    });
+
+    it('should use updated default timeout when learning is disabled even if learned timeout exists', () => {
+      const storedData = new Map<string, TimeoutLearningData>([
+        ['motion-1', { lastTrueTimestamp: null, learnedTimeoutMs: 6571, seenFalse: false }],
+      ]);
+      createRegistry({
+        defaultTimeoutMs: 30000,
+        enableLearning: false,
+        deviceIds: ['motion-1'],
+        initializeWithStoredData: storedData,
+      });
+
+      registry.setDefaultMotionTimeout(60000);
+      const context = registry.buildContext('motion-1', { motion_timeout: 30 } as Partial<DeviceSettings> as DeviceSettings);
+
+      expect(context.timeoutSeconds).toBe(60);
+    });
+
+    it('should keep learned timeout over updated default when learning is enabled', () => {
+      const storedData = new Map<string, TimeoutLearningData>([
+        ['motion-1', { lastTrueTimestamp: null, learnedTimeoutMs: 6571, seenFalse: false }],
+      ]);
+      createRegistry({
+        defaultTimeoutMs: 30000,
+        enableLearning: true,
+        deviceIds: ['motion-1'],
+        initializeWithStoredData: storedData,
+      });
+
+      registry.setDefaultMotionTimeout(60000);
+      const context = registry.buildContext('motion-1', { motion_timeout: 30 } as Partial<DeviceSettings> as DeviceSettings);
+
+      expect(context.timeoutSeconds).toBe(7);
     });
   });
 
