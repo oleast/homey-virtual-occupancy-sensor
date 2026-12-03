@@ -9,7 +9,7 @@ import { Device as MockDevice } from '../__mocks__/homey';
 import { MockExternalDevice } from '../__mocks__/mock-external-device';
 
 // Import Class Under Test
-import { DeviceSettings, OccupancyState } from '../lib/types';
+import { DeviceSettings, OccupancyState, TriggerContext } from '../lib/types';
 import { VirtualOccupancySensorDeviceForTest } from './virtual-occupancy-sensor-device-for-test';
 
 // Setup Mocks
@@ -473,6 +473,80 @@ describe('VirtualOccupancySensorDevice - Scenarios', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(lastOccupancyState).toBe('empty');
+  });
+
+  it('should use updated motion_timeout for next checking period after settings change', async () => {
+    await createDevice({ motion_timeout: 30 });
+
+    const oldSettings = device.getSettings() as DeviceSettings;
+    const newSettings: DeviceSettings = { ...oldSettings, motion_timeout: 60 };
+    await device.callOnSettings({ oldSettings, newSettings, changedKeys: ['motion_timeout'] });
+    device.getSettings = () => newSettings;
+    await vi.advanceTimersByTimeAsync(0);
+
+    await forceState('occupied');
+    await doorSensor.setCapabilityValue('alarm_contact', true);
+    await doorSensor.setCapabilityValue('alarm_contact', false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lastOccupancyState).toBe('checking');
+
+    // Old 30 s timeout would have fired by now
+    await vi.advanceTimersByTimeAsync(31000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lastOccupancyState).toBe('checking');
+
+    await vi.advanceTimersByTimeAsync(30000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lastOccupancyState).toBe('empty');
+  });
+
+  it('should apply new motion_timeout before replaying initial value of newly added motion sensor', async () => {
+    await createDevice({ motion_timeout: 30 });
+
+    const motionSensor2 = new MockExternalDevice('motion-2', ['alarm_motion']);
+    motionSensor2.capabilitiesObj.alarm_motion = { value: true };
+    devicesMap.set('motion-2', motionSensor2);
+    HomeyAPIModuleMock.__setMockDevices(devicesMap);
+
+    const onStateChangeSpy = vi.spyOn(
+      device as unknown as { onStateChange: (state: OccupancyState, context: TriggerContext) => Promise<void> },
+      'onStateChange',
+    );
+
+    const oldSettings = device.getSettings() as DeviceSettings;
+    const newSettings: DeviceSettings = { ...oldSettings, motion_timeout: 60, motion_sensors: 'motion-1,motion-2' };
+    await device.callOnSettings({ oldSettings, newSettings, changedKeys: ['motion_sensors', 'motion_timeout'] });
+    device.getSettings = () => newSettings;
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(lastOccupancyState).toBe('occupied');
+    expect(onStateChangeSpy).toHaveBeenCalledWith(
+      'occupied',
+      expect.objectContaining({ deviceId: 'motion-2', timeoutSeconds: 60 }),
+    );
+  });
+
+  it('should enable learning before replaying initial value of newly added motion sensor', async () => {
+    await createDevice({ auto_learn_timeout: false });
+
+    const motionSensor2 = new MockExternalDevice('motion-2', ['alarm_motion']);
+    motionSensor2.capabilitiesObj.alarm_motion = { value: false };
+    devicesMap.set('motion-2', motionSensor2);
+    HomeyAPIModuleMock.__setMockDevices(devicesMap);
+
+    const oldSettings = device.getSettings() as DeviceSettings;
+    const newSettings: DeviceSettings = { ...oldSettings, auto_learn_timeout: true, motion_sensors: 'motion-1,motion-2' };
+    await device.callOnSettings({ oldSettings, newSettings, changedKeys: ['motion_sensors', 'auto_learn_timeout'] });
+    device.getSettings = () => newSettings;
+    await vi.advanceTimersByTimeAsync(0);
+
+    await motionSensor2.setCapabilityValue('alarm_motion', true);
+    await vi.advanceTimersByTimeAsync(5000);
+    await motionSensor2.setCapabilityValue('alarm_motion', false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const stored = device.getStoreValue('learnedMotionTimeouts') as { data: Record<string, number> } | undefined;
+    expect(stored?.data['motion-2']).toBe(5000);
   });
 
   describe('Flow Action: Set State Directly', () => {

@@ -133,6 +133,20 @@ export class VirtualOccupancySensorDevice extends BaseHomeyDevice {
       || changedKeys.includes('auto_detect_motion_sensors')
       || changedKeys.includes('include_child_zones_motion');
 
+    // Configure registry first: newly added sensors replay their current value on subscribe
+    if (changedKeys.includes('auto_learn_timeout')) {
+      this.motionSensorRegistry.setEnableLearning(newSettings.auto_learn_timeout);
+      if (!newSettings.auto_learn_timeout) {
+        this.log('Auto-learn disabled, clearing all learned timeouts');
+        await this.motionSensorRegistry.clearAllLearnedTimeouts();
+      }
+    }
+
+    if (changedKeys.includes('motion_timeout')) {
+      this.log(`Motion timeout changed to ${newSettings.motion_timeout} s, applies from next checking period`);
+      this.motionSensorRegistry.setDefaultMotionTimeout(newSettings.motion_timeout * 1000);
+    }
+
     if (needsContactSensorReload) {
       this.log('Door sensor or zone settings changed, updating registry');
       const doorSensorIds = await this.getContactSensorsFromSettings(newSettings);
@@ -142,14 +156,6 @@ export class VirtualOccupancySensorDevice extends BaseHomeyDevice {
       this.log('Motion sensor or zone settings changed, updating registry');
       const newMotionSensorIds = await this.getMotionsSensorsFromSettings(newSettings);
       await this.motionSensorRegistry.updateDeviceIds(newMotionSensorIds);
-    }
-
-    if (changedKeys.includes('auto_learn_timeout')) {
-      this.motionSensorRegistry.setEnableLearning(newSettings.auto_learn_timeout);
-      if (!newSettings.auto_learn_timeout) {
-        this.log('Auto-learn disabled, clearing all learned timeouts');
-        await this.motionSensorRegistry.clearAllLearnedTimeouts();
-      }
     }
 
     const currentOccupancyState = this.getCapabilityValue('occupancy_state') as OccupancyState;

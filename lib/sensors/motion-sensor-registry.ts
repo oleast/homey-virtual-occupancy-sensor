@@ -128,6 +128,10 @@ export class MotionSensorRegistry extends BooleanSensorRegistry {
     this.enableLearning = enabled;
   }
 
+  public setDefaultMotionTimeout(ms: number): void {
+    this.defaultMotionTimeoutMs = ms;
+  }
+
   /**
    * Updates the list of device IDs and cleans up removed devices.
    *
@@ -171,7 +175,7 @@ export class MotionSensorRegistry extends BooleanSensorRegistry {
 
   public override buildContext(deviceId: string, settings: DeviceSettings): TriggerContext {
     const learnedTimeout = this.getLearnedTimeout(deviceId);
-    const timeoutMs = (this.enableLearning && learnedTimeout) ? learnedTimeout : (settings.motion_timeout * 1000);
+    const timeoutMs = (this.enableLearning && learnedTimeout) ? learnedTimeout : this.defaultMotionTimeoutMs;
     const timeoutSeconds = Math.round(timeoutMs / 1000);
 
     return {
